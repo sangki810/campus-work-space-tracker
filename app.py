@@ -32,3 +32,172 @@ def get_db():
         g.db.row_factory = sqlite3.Row
         g.db.execute("PRAGMA foreign_keys = ON")
     return g.db
+
+@app.teardown_appcontext
+def close_db(exception=None):
+    db = g.pop("db", None)
+    if db is not None:
+        db.close()
+
+def init_db():
+    """Create tables if needed and seed demo data on first run."""
+    db = sqlite3.connect(DATABASE)
+    db.row_factory = sqlite3.Row
+    db.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            display_name TEXT NOT NULL,
+            role TEXT NOT NULL CHECK (role IN ('admin','technician','requester'))
+        );
+        CREATE TABLE IF NOT EXISTS buildings (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            code TEXT UNIQUE NOT NULL,
+            name TEXT NOT NULL,
+            address TEXT DEFAULT ''
+        );
+        CREATE TABLE IF NOT EXISTS rooms (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            building_id INTEGER NOT NULL REFERENCES buildings(id),
+            room_number TEXT NOT NULL,
+            room_type TEXT DEFAULT 'Office',
+            department TEXT DEFAULT '',
+            capacity INTEGER DEFAULT 0,
+            UNIQUE (building_id, room_number)
+        );
+        CREATE TABLE IF NOT EXISTS assets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            room_id INTEGER NOT NULL REFERENCES rooms(id),
+            asset_tag TEXT UNIQUE NOT NULL,
+            name TEXT NOT NULL,
+            category TEXT DEFAULT 'Other',
+            status TEXT DEFAULT 'In Service'
+        );
+        CREATE TABLE IF NOT EXISTS work_orders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            description TEXT DEFAULT '',
+            category TEXT NOT NULL DEFAULT 'Other',
+            priority TEXT NOT NULL DEFAULT 'Normal',
+            status TEXT NOT NULL DEFAULT 'New',
+            room_id INTEGER REFERENCES rooms(id),
+            asset_id INTEGER REFERENCES assets(id),
+            requester_id INTEGER NOT NULL REFERENCES users(id),
+            assignee_id INTEGER REFERENCES users(id),
+            due_date TEXT,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            completed_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS comments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            work_order_id INTEGER NOT NULL REFERENCES work_orders(id),
+            user_id INTEGER NOT NULL REFERENCES users(id),
+            body TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS audit_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER REFERENCES users(id),
+            action TEXT NOT NULL,
+            details TEXT DEFAULT '',
+            created_at TEXT NOT NULL
+        );
+        """
+    )
+    if db.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
+        seed(db)
+    db.commit()
+    db.close()
+
+def seed(db):
+    """Demo users, buildings, rooms, assets, and work orders (all fictional)."""
+    users = [
+        ("admin", "admin123", "Alex Admin", "admin"),
+        ("tech", "tech123", "Taylor Technician", "technician"),
+        ("requester", "request123", "Riley Requester", "requester"),
+    ]
+    for username, password, name, role in users:
+        db.execute(
+            "INSERT INTO users (username, password_hash, display_name, role)"
+            " VALUES (?, ?, ?, ?)",
+            (username, generate_password_hash(password), name, role),
+        )
+
+    buildings = [
+        ("ENG", "Engineering Hall", "100 Campus Drive"),
+        ("LIB", "Education Library", "200 Library Way"),
+        ("SCI", "Science Building", "300 Research Road"),
+        ("ADM", "Administration Building", "400 University Avenue"),
+    ]
+    building_ids = {}
+    for code, name, address in buildings:
+        cur = db.execute(
+            "INSERT INTO buildings (code, name, address) VALUES (?, ?, ?)",
+            (code, name, address),
+        )
+        building_ids[code] = cur.lastrowid
+
+    rooms = [
+        ("ENG", "101", "Classroom", "Engineering", 60),
+        ("ENG", "204", "Lab", "Engineering", 24),
+        ("LIB", "110", "Reading Room", "Libraries", 80),
+        ("LIB", "205", "Office", "Libraries", 4),
+        ("SCI", "118", "Lab", "Chemistry", 30),
+        ("ADM", "310", "Office", "Business Affairs", 6),
+    ]
+    room_ids = {}
+    for code, number, room_type, dept, capacity in rooms:
+        cur = db.execute(
+            "INSERT INTO rooms (building_id, room_number, room_type,"
+            " department, capacity) VALUES (?, ?, ?, ?, ?)",
+            (building_ids[code], number, room_type, dept, capacity),
+        )
+        room_ids[(code, number)] = cur.lastrowid
+
+    assets = [
+        (("ENG", "101"), "AST-1001", "Ceiling projector", "IT / Network"),
+        (("ENG", "204"), "AST-1002", "Fume hood", "HVAC"),
+        (("LIB", "110"), "AST-1003", "Card reader - main entry", "Door Access"),
+        (("SCI", "118"), "AST-1004", "Air handler unit 3", "HVAC"),
+        (("ADM", "310"), "AST-1005", "Network switch", "IT / Network"),
+    ]
+    asset_ids = {}
+    for room_key, tag, name, category in assets:
+        cur = db.execute(
+            "INSERT INTO assets (room_id, asset_tag, name, category)"
+            " VALUES (?, ?, ?, ?)",
+            (room_ids[room_key], tag, name, category),
+        )
+        asset_ids[tag] = cur.lastrowid
+
+    now = datetime.now()
+    orders = [
+        # title, category, priority, status, room, asset, due offset days
+        ("Projector lamp burned out", "IT / Network", "High", "New",
+         ("ENG", "101"), "AST-1001", 2),
+        ("Card reader rejecting valid badges", "Door Access", "Urgent",
+         "In Progress", ("LIB", "110"), "AST-1003", 1),
+        ("Lab too warm in afternoons", "HVAC", "Normal", "New",
+         ("SCI", "118"), "AST-1004", 5),
+        ("Replace flickering light fixture", "Electrical", "Low", "On Hold",
+         ("ADM", "310"), None, 10),
+        ("Fume hood inspection due", "HVAC", "Normal", "Complete",
+         ("ENG", "204"), "AST-1002", -1),
+    ]
+    for title, category, priority, status, room_key, tag, due_offset in orders:
+        created = now - timedelta(days=3)
+        completed = now.isoformat(timespec="seconds") if status == "Complete" else None
+        db.execute(
+            "INSERT INTO work_orders (title, description, category, priority,"
+            " status, room_id, asset_id, requester_id, assignee_id, due_date,"
+            " created_at, updated_at, completed_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, 3, 2, ?, ?, ?, ?)",
+            (title, "Seeded demo work order.", category, priority, status,
+             room_ids[room_key], asset_ids.get(tag),
+             (date.today() + timedelta(days=due_offset)).isoformat(),
+             created.isoformat(timespec="seconds"),
+             now.isoformat(timespec="seconds"), completed),
+        )
