@@ -201,3 +201,7 @@ def seed(db):
              created.isoformat(timespec="seconds"),
              now.isoformat(timespec="seconds"), completed),
         )
+
+if __name__ == "__main__":
+    init_db()
+    app.run(debug=True)
