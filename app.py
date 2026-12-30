@@ -317,6 +317,125 @@ def dashboard():
         statuses=STATUSES,
     )
 
+# ---------------------------------------------------------------------------
+# Space inventory: buildings, rooms, assets
+# ---------------------------------------------------------------------------
+
+@app.route("/buildings", methods=["GET", "POST"])
+@login_required
+def buildings():
+    db = get_db()
+    user = current_user()
+    if request.method == "POST":
+        if user["role"] != "admin":
+            flash("Only admins can add buildings.", "warning")
+            return redirect(url_for("buildings"))
+        code = request.form.get("code", "").strip().upper()
+        name = request.form.get("name", "").strip()
+        address = request.form.get("address", "").strip()
+        if not code or not name:
+            flash("Building code and name are required.", "danger")
+        else:
+            try:
+                db.execute(
+                    "INSERT INTO buildings (code, name, address) VALUES (?, ?, ?)",
+                    (code, name, address),
+                )
+                audit(db, user["id"], "create_building", f"{code} {name}")
+                db.commit()
+                flash(f"Building {code} added.", "success")
+            except sqlite3.IntegrityError:
+                flash("That building code already exists.", "danger")
+        return redirect(url_for("buildings"))
+    rows = db.execute(
+        "SELECT b.*, COUNT(r.id) AS room_count FROM buildings b"
+        " LEFT JOIN rooms r ON r.building_id = b.id"
+        " GROUP BY b.id ORDER BY b.code"
+    ).fetchall()
+    return render_template("buildings.html", buildings=rows)
+
+
+@app.route("/rooms", methods=["GET", "POST"])
+@login_required
+def rooms():
+    db = get_db()
+    user = current_user()
+    if request.method == "POST":
+        if user["role"] not in ("admin", "technician"):
+            flash("Only admins and technicians can add rooms.", "warning")
+            return redirect(url_for("rooms"))
+        try:
+            db.execute(
+                "INSERT INTO rooms (building_id, room_number, room_type,"
+                " department, capacity) VALUES (?, ?, ?, ?, ?)",
+                (request.form["building_id"],
+                 request.form.get("room_number", "").strip(),
+                 request.form.get("room_type", "Office").strip(),
+                 request.form.get("department", "").strip(),
+                 request.form.get("capacity") or 0),
+            )
+            audit(db, user["id"], "create_room",
+                  request.form.get("room_number", ""))
+            db.commit()
+            flash("Room added.", "success")
+        except sqlite3.IntegrityError:
+            flash("That room already exists in the building.", "danger")
+        return redirect(url_for("rooms"))
+    search = request.args.get("q", "").strip()
+    sql = (
+        "SELECT r.*, b.code AS building_code, b.name AS building_name"
+        " FROM rooms r JOIN buildings b ON b.id = r.building_id"
+    )
+    params = []
+    if search:
+        sql += " WHERE r.room_number LIKE ? OR r.department LIKE ? OR b.name LIKE ?"
+        params = [f"%{search}%"] * 3
+    sql += " ORDER BY b.code, r.room_number"
+    rows = db.execute(sql, params).fetchall()
+    building_rows = db.execute("SELECT * FROM buildings ORDER BY code").fetchall()
+    return render_template(
+        "rooms.html", rooms=rows, buildings=building_rows, search=search)
+
+
+@app.route("/assets", methods=["GET", "POST"])
+@login_required
+def assets():
+    db = get_db()
+    user = current_user()
+    if request.method == "POST":
+        if user["role"] not in ("admin", "technician"):
+            flash("Only admins and technicians can add assets.", "warning")
+            return redirect(url_for("assets"))
+        try:
+            db.execute(
+                "INSERT INTO assets (room_id, asset_tag, name, category, status)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (request.form["room_id"],
+                 request.form.get("asset_tag", "").strip(),
+                 request.form.get("name", "").strip(),
+                 request.form.get("category", "Other"),
+                 request.form.get("status", "In Service")),
+            )
+            audit(db, user["id"], "create_asset",
+                  request.form.get("asset_tag", ""))
+            db.commit()
+            flash("Asset added.", "success")
+        except sqlite3.IntegrityError:
+            flash("That asset tag already exists.", "danger")
+        return redirect(url_for("assets"))
+    rows = db.execute(
+        "SELECT a.*, b.code AS building_code, r.room_number"
+        " FROM assets a JOIN rooms r ON r.id = a.room_id"
+        " JOIN buildings b ON b.id = r.building_id"
+        " ORDER BY a.asset_tag"
+    ).fetchall()
+    room_rows = db.execute(
+        "SELECT r.id, b.code, r.room_number FROM rooms r"
+        " JOIN buildings b ON b.id = r.building_id ORDER BY b.code, r.room_number"
+    ).fetchall()
+    return render_template(
+        "assets.html", assets=rows, rooms=room_rows, categories=CATEGORIES)
+
 if __name__ == "__main__":
     init_db()
     app.run(debug=True)
