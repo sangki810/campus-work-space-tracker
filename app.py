@@ -202,6 +202,13 @@ def seed(db):
              now.isoformat(timespec="seconds"), completed),
         )
 
+def audit(db, user_id, action, details=""):
+    db.execute(
+        "INSERT INTO audit_log (user_id, action, details, created_at)"
+        " VALUES (?, ?, ?, ?)",
+        (user_id, action, details, datetime.now().isoformat(timespec="seconds")),
+    )
+
 if __name__ == "__main__":
     init_db()
     app.run(debug=True)
