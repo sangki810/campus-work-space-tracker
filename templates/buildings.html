@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="h3">Buildings</h1>
+<table class="table"><thead><tr><th>Code</th><th>Name</th><th>Address</th><th>Rooms</th></tr></thead>
+<tbody>{% for b in buildings %}<tr><td>{{ b.code }}</td><td>{{ b.name }}</td><td>{{ b.address }}</td><td>{{ b.room_count }}</td></tr>{% endfor %}</tbody></table>
+{% if user.role == 'admin' %}
+<h2 class="h5 mt-4">Add building</h2>
+<form method="post" class="row g-2">
+  <div class="col-md-2"><input class="form-control" name="code" placeholder="Code" required></div>
+  <div class="col-md-4"><input class="form-control" name="name" placeholder="Name" required></div>
+  <div class="col-md-4"><input class="form-control" name="address" placeholder="Address"></div>
+  <div class="col-md-2"><button class="btn btn-primary w-100">Add</button></div>
+</form>
+{% endif %}
+{% endblock %}
