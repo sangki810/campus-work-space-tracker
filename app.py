@@ -274,10 +274,48 @@ def logout():
     session.clear()
     return redirect(url_for("login"))
 
+# ---------------------------------------------------------------------------
+# Dashboard
+# ---------------------------------------------------------------------------
+
 @app.route("/")
 @login_required
 def dashboard():
-    return render_template("dashboard.html")
+    db = get_db()
+    counts = {
+        row["status"]: row["n"]
+        for row in db.execute(
+            "SELECT status, COUNT(*) AS n FROM work_orders GROUP BY status"
+        )
+    }
+    overdue = db.execute(
+        "SELECT COUNT(*) AS n FROM work_orders"
+        " WHERE due_date < ? AND status NOT IN ('Complete', 'Cancelled')",
+        (date.today().isoformat(),),
+    ).fetchone()["n"]
+    by_building = db.execute(
+        "SELECT b.code, b.name, COUNT(w.id) AS open_orders"
+        " FROM buildings b"
+        " LEFT JOIN rooms r ON r.building_id = b.id"
+        " LEFT JOIN work_orders w ON w.room_id = r.id"
+        "   AND w.status NOT IN ('Complete', 'Cancelled')"
+        " GROUP BY b.id ORDER BY open_orders DESC, b.code"
+    ).fetchall()
+    recent = db.execute(
+        "SELECT w.*, u.display_name AS requester_name"
+        " FROM work_orders w JOIN users u ON u.id = w.requester_id"
+        " ORDER BY w.updated_at DESC LIMIT 8"
+    ).fetchall()
+    totals = {
+        "buildings": db.execute("SELECT COUNT(*) FROM buildings").fetchone()[0],
+        "rooms": db.execute("SELECT COUNT(*) FROM rooms").fetchone()[0],
+        "assets": db.execute("SELECT COUNT(*) FROM assets").fetchone()[0],
+    }
+    return render_template(
+        "dashboard.html", counts=counts, overdue=overdue,
+        by_building=by_building, recent=recent, totals=totals,
+        statuses=STATUSES,
+    )
 
 if __name__ == "__main__":
     init_db()

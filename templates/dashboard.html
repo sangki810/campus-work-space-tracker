@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="h3">Dashboard</h1>
+<div class="row g-3 my-2">
+  {% for status in statuses %}
+  <div class="col"><div class="card text-center"><div class="card-body">
+    <div class="display-6">{{ counts.get(status, 0) }}</div>
+    <div class="text-muted">{{ status }}</div>
+  </div></div></div>
+  {% endfor %}
+  <div class="col"><div class="card text-center border-danger"><div class="card-body">
+    <div class="display-6 text-danger">{{ overdue }}</div>
+    <div class="text-muted">Overdue</div>
+  </div></div></div>
+</div>
+<p class="text-muted">{{ totals.buildings }} buildings &middot; {{ totals.rooms }} rooms &middot; {{ totals.assets }} assets</p>
+<div class="row">
+  <div class="col-md-5">
+    <h2 class="h5">Open work orders by building</h2>
+    <table class="table table-sm"><thead><tr><th>Building</th><th>Open</th></tr></thead>
+    <tbody>{% for row in by_building %}<tr><td>{{ row.code }} — {{ row.name }}</td><td>{{ row.open_orders }}</td></tr>{% endfor %}</tbody></table>
+    <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('export_work_orders') }}">Export work orders CSV</a>
+    <a class="btn btn-outline-secondary btn-sm" href="{{ url_for('export_rooms') }}">Export rooms CSV</a>
+  </div>
+  <div class="col-md-7">
+    <h2 class="h5">Recently updated work orders</h2>
+    <table class="table table-sm"><thead><tr><th>#</th><th>Title</th><th>Status</th><th>Priority</th><th>Requester</th></tr></thead>
+    <tbody>{% for o in recent %}<tr>
+      <td><a href="{{ url_for('work_order_detail', order_id=o.id) }}">{{ o.id }}</a></td>
+      <td>{{ o.title }}</td><td>{{ o.status }}</td><td>{{ o.priority }}</td><td>{{ o.requester_name }}</td>
+    </tr>{% endfor %}</tbody></table>
+    <a class="btn btn-primary" href="{{ url_for('new_work_order') }}">New work order</a>
+  </div>
+</div>
+{% endblock %}
