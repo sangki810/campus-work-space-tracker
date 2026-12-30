@@ -12,14 +12,14 @@
     <a class="navbar-brand" href="{{ url_for('dashboard') }}">Campus Work &amp; Space Tracker</a>
     {% if user %}
     <div class="navbar-nav me-auto">
-      <a class="nav-link" href="{{ url_for('work_orders') }}">Work Orders</a>
-      <a class="nav-link" href="{{ url_for('buildings') }}">Buildings</a>
-      <a class="nav-link" href="{{ url_for('rooms') }}">Rooms</a>
-      <a class="nav-link" href="{{ url_for('assets') }}">Assets</a>
-      {% if user.role == 'admin' %}<a class="nav-link" href="{{ url_for('audit_log') }}">Audit Log</a>{% endif %}
+      <a class="nav-link" href="#">Work Orders</a>
+      <a class="nav-link" href="#">Buildings</a>
+      <a class="nav-link" href="#">Rooms</a>
+      <a class="nav-link" href="#">Assets</a>
+      {% if user.role == 'admin' %}<a class="nav-link" href="#">Audit Log</a>{% endif %}
     </div>
     <span class="navbar-text text-white me-3">{{ user.display_name }} ({{ user.role }})</span>
-    <a class="btn btn-outline-light btn-sm" href="{{ url_for('logout') }}">Log out</a>
+    <a class="btn btn-outline-light btn-sm" href="#">Log out</a>
     {% endif %}
   </div>
 </nav>
