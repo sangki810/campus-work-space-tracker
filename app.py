@@ -274,6 +274,11 @@ def logout():
     session.clear()
     return redirect(url_for("login"))
 
+@app.route("/")
+@login_required
+def dashboard():
+    return render_template("dashboard.html")
+
 if __name__ == "__main__":
     init_db()
     app.run(debug=True)
