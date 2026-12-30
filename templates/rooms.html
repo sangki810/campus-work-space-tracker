@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<h1 class="h3">Rooms</h1>
+<form method="get" class="row g-2 mb-3">
+  <div class="col-md-6"><input class="form-control" name="q" value="{{ search }}" placeholder="Search room, department, or building"></div>
+  <div class="col-md-2"><button class="btn btn-secondary w-100">Search</button></div>
+</form>
+<table class="table"><thead><tr><th>Building</th><th>Room</th><th>Type</th><th>Department</th><th>Capacity</th></tr></thead>
+<tbody>{% for r in rooms %}<tr><td>{{ r.building_code }} — {{ r.building_name }}</td><td>{{ r.room_number }}</td><td>{{ r.room_type }}</td><td>{{ r.department }}</td><td>{{ r.capacity }}</td></tr>{% endfor %}</tbody></table>
+{% if user.role in ('admin','technician') %}
+<h2 class="h5 mt-4">Add room</h2>
+<form method="post" class="row g-2">
+  <div class="col-md-3"><select class="form-select" name="building_id">{% for b in buildings %}<option value="{{ b.id }}">{{ b.code }} — {{ b.name }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><input class="form-control" name="room_number" placeholder="Room #" required></div>
+  <div class="col-md-2"><input class="form-control" name="room_type" placeholder="Type"></div>
+  <div class="col-md-2"><input class="form-control" name="department" placeholder="Department"></div>
+  <div class="col-md-1"><input class="form-control" name="capacity" type="number" min="0" placeholder="Cap."></div>
+  <div class="col-md-2"><button class="btn btn-primary w-100">Add</button></div>
+</form>
+{% endif %}
+{% endblock %}
