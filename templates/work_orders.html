@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center">
+  <h1 class="h3">Work Orders</h1>
+  <a class="btn btn-primary" href="{{ url_for('new_work_order') }}">New work order</a>
+</div>
+<form method="get" class="row g-2 my-3">
+  <div class="col-md-4"><input class="form-control" name="q" value="{{ search }}" placeholder="Search title or description"></div>
+  <div class="col-md-3"><select class="form-select" name="status"><option value="">All statuses</option>{% for s in statuses %}<option {% if s == status %}selected{% endif %}>{{ s }}</option>{% endfor %}</select></div>
+  <div class="col-md-3"><select class="form-select" name="priority"><option value="">All priorities</option>{% for p in priorities %}<option {% if p == priority %}selected{% endif %}>{{ p }}</option>{% endfor %}</select></div>
+  <div class="col-md-2"><button class="btn btn-secondary w-100">Filter</button></div>
+</form>
+<table class="table">
+<thead><tr><th>#</th><th>Title</th><th>Location</th><th>Category</th><th>Priority</th><th>Status</th><th>Assignee</th><th>Due</th></tr></thead>
+<tbody>{% for o in orders %}<tr>
+  <td><a href="{{ url_for('work_order_detail', order_id=o.id) }}">{{ o.id }}</a></td>
+  <td>{{ o.title }}</td>
+  <td>{% if o.building_code %}{{ o.building_code }} {{ o.room_number }}{% else %}—{% endif %}</td>
+  <td>{{ o.category }}</td>
+  <td>{% if o.priority in ('Urgent','High') %}<span class="badge bg-danger">{{ o.priority }}</span>{% else %}{{ o.priority }}{% endif %}</td>
+  <td>{{ o.status }}</td><td>{{ o.assignee_name or 'Unassigned' }}</td><td>{{ o.due_date or '—' }}</td>
+</tr>{% else %}<tr><td colspan="8" class="text-muted">No work orders match.</td></tr>{% endfor %}</tbody></table>
+{% endblock %}
