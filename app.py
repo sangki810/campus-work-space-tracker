@@ -436,6 +436,155 @@ def assets():
     return render_template(
         "assets.html", assets=rows, rooms=room_rows, categories=CATEGORIES)
 
+# ---------------------------------------------------------------------------
+# Work orders
+# ---------------------------------------------------------------------------
+
+WORK_ORDER_SELECT = """
+    SELECT w.*,
+           b.code AS building_code, r.room_number,
+           a.asset_tag, a.name AS asset_name,
+           req.display_name AS requester_name,
+           asg.display_name AS assignee_name
+    FROM work_orders w
+    LEFT JOIN rooms r ON r.id = w.room_id
+    LEFT JOIN buildings b ON b.id = r.building_id
+    LEFT JOIN assets a ON a.id = w.asset_id
+    JOIN users req ON req.id = w.requester_id
+    LEFT JOIN users asg ON asg.id = w.assignee_id
+"""
+
+
+@app.route("/work-orders")
+@login_required
+def work_orders():
+    db = get_db()
+    status = request.args.get("status", "")
+    priority = request.args.get("priority", "")
+    search = request.args.get("q", "").strip()
+    sql = WORK_ORDER_SELECT + " WHERE 1 = 1"
+    params = []
+    if status in STATUSES:
+        sql += " AND w.status = ?"
+        params.append(status)
+    if priority in PRIORITIES:
+        sql += " AND w.priority = ?"
+        params.append(priority)
+    if search:
+        sql += " AND (w.title LIKE ? OR w.description LIKE ?)"
+        params += [f"%{search}%", f"%{search}%"]
+    sql += (" ORDER BY CASE w.priority WHEN 'Urgent' THEN 0 WHEN 'High' THEN 1"
+            " WHEN 'Normal' THEN 2 ELSE 3 END, w.due_date, w.id DESC")
+    rows = db.execute(sql, params).fetchall()
+    return render_template(
+        "work_orders.html", orders=rows, statuses=STATUSES,
+        priorities=PRIORITIES, status=status, priority=priority, search=search)
+
+
+@app.route("/work-orders/new", methods=["GET", "POST"])
+@login_required
+def new_work_order():
+    db = get_db()
+    user = current_user()
+    if request.method == "POST":
+        title = request.form.get("title", "").strip()
+        if not title:
+            flash("A title is required.", "danger")
+            return redirect(url_for("new_work_order"))
+        now = datetime.now().isoformat(timespec="seconds")
+        cur = db.execute(
+            "INSERT INTO work_orders (title, description, category, priority,"
+            " status, room_id, asset_id, requester_id, assignee_id, due_date,"
+            " created_at, updated_at)"
+            " VALUES (?, ?, ?, ?, 'New', ?, ?, ?, ?, ?, ?, ?)",
+            (title, request.form.get("description", "").strip(),
+             request.form.get("category", "Other"),
+             request.form.get("priority", "Normal"),
+             request.form.get("room_id") or None,
+             request.form.get("asset_id") or None,
+             user["id"], request.form.get("assignee_id") or None,
+             request.form.get("due_date") or None, now, now),
+        )
+        audit(db, user["id"], "create_work_order", f"#{cur.lastrowid} {title}")
+        db.commit()
+        flash("Work order created.", "success")
+        return redirect(url_for("work_order_detail", order_id=cur.lastrowid))
+    room_rows = db.execute(
+        "SELECT r.id, b.code, r.room_number FROM rooms r"
+        " JOIN buildings b ON b.id = r.building_id ORDER BY b.code, r.room_number"
+    ).fetchall()
+    asset_rows = db.execute(
+        "SELECT id, asset_tag, name FROM assets ORDER BY asset_tag").fetchall()
+    technicians = db.execute(
+        "SELECT id, display_name FROM users"
+        " WHERE role IN ('technician', 'admin') ORDER BY display_name"
+    ).fetchall()
+    return render_template(
+        "new_work_order.html", rooms=room_rows, assets=asset_rows,
+        technicians=technicians, categories=CATEGORIES, priorities=PRIORITIES)
+
+
+@app.route("/work-orders/<int:order_id>", methods=["GET", "POST"])
+@login_required
+def work_order_detail(order_id):
+    db = get_db()
+    user = current_user()
+    order = db.execute(
+        WORK_ORDER_SELECT + " WHERE w.id = ?", (order_id,)).fetchone()
+    if order is None:
+        flash("Work order not found.", "danger")
+        return redirect(url_for("work_orders"))
+
+    if request.method == "POST":
+        action = request.form.get("action")
+        now = datetime.now().isoformat(timespec="seconds")
+        if action == "comment":
+            body = request.form.get("body", "").strip()
+            if body:
+                db.execute(
+                    "INSERT INTO comments (work_order_id, user_id, body,"
+                    " created_at) VALUES (?, ?, ?, ?)",
+                    (order_id, user["id"], body, now),
+                )
+                audit(db, user["id"], "comment", f"work order #{order_id}")
+        elif action == "update":
+            if user["role"] not in ("admin", "technician"):
+                flash("Only admins and technicians can update work orders.",
+                      "warning")
+                return redirect(url_for("work_order_detail", order_id=order_id))
+            status = request.form.get("status", order["status"])
+            if status not in STATUSES:
+                status = order["status"]
+            completed_at = now if status == "Complete" else order["completed_at"]
+            db.execute(
+                "UPDATE work_orders SET status = ?, priority = ?,"
+                " assignee_id = ?, due_date = ?, updated_at = ?,"
+                " completed_at = ? WHERE id = ?",
+                (status, request.form.get("priority", order["priority"]),
+                 request.form.get("assignee_id") or None,
+                 request.form.get("due_date") or None, now,
+                 completed_at, order_id),
+            )
+            audit(db, user["id"], "update_work_order",
+                  f"#{order_id} status -> {status}")
+            flash("Work order updated.", "success")
+        db.commit()
+        return redirect(url_for("work_order_detail", order_id=order_id))
+
+    comments = db.execute(
+        "SELECT c.*, u.display_name FROM comments c"
+        " JOIN users u ON u.id = c.user_id"
+        " WHERE c.work_order_id = ? ORDER BY c.created_at",
+        (order_id,),
+    ).fetchall()
+    technicians = db.execute(
+        "SELECT id, display_name FROM users"
+        " WHERE role IN ('technician', 'admin') ORDER BY display_name"
+    ).fetchall()
+    return render_template(
+        "work_order_detail.html", order=order, comments=comments,
+        technicians=technicians, statuses=STATUSES, priorities=PRIORITIES)
+
 if __name__ == "__main__":
     init_db()
     app.run(debug=True)
